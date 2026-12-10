@@ -20,6 +20,16 @@ Site-level measures are the same for every sample at a site, so they are
 reported once, under the sample name "ALL":
     QUAL site (variant call) quality
     MQ   RMS mapping quality from INFO (e.g. GATK HaplotypeCaller)
+How the kept sites are spread across the genome is also reported under "ALL":
+    SNPS_PER_CONTIG      kept sites per contig, counting only contigs
+                         that have at least one
+    SNPS_PER_CONTIG_ALL  the same, over every contig in the VCF header
+                         (##contig lines), including those with none
+    SNP_DISTANCE_BP      distance in bp between neighbouring kept sites on
+                         the same contig (contigs with only one site add
+                         nothing)
+The n column counts the values behind each row: sites for quality
+measures, contigs for SNPS_PER_CONTIG*, and gaps for SNP_DISTANCE_BP.
 A measure the VCF doesn't contain is skipped and listed on stderr. Use
 --summary to write the table as a CSV; otherwise it is printed to stderr.
 
@@ -43,7 +53,7 @@ import statistics
 import sys
 
 SUMMARY_HEADER = ["sample", "level", "metric", "description",
-                  "n_sites", "mean", "median", "min", "max"]
+                  "n", "mean", "median", "min", "max"]
 
 METRIC_DESCRIPTIONS = {
     ("FORMAT", "DP"): "read depth",
@@ -76,6 +86,7 @@ def parse_info(info):
 
 def describe(values):
     """Return n, mean, median, min, max for a list of numbers."""
+    values = [float(v) for v in values]
     return [len(values),
             round(statistics.mean(values), 2),
             round(statistics.median(values), 2),
@@ -105,6 +116,35 @@ def build_summary(samples, sample_vals, format_fields, site_vals, info_fields):
         else:
             absent.append(f if f == "QUAL" else f"INFO/{f}")
     return rows, absent
+
+
+def contig_summary(positions, header_contigs):
+    """Make summary rows for how kept sites are spread across contigs.
+
+    positions: {contig: [pos, ...]} for the kept sites
+    header_contigs: contig IDs from the ##contig header lines (may be empty)
+    """
+    rows = []
+    counts = [len(p) for p in positions.values()]
+    if counts:
+        rows.append(["ALL", "genome", "SNPS_PER_CONTIG",
+                     "kept sites per contig (contigs with >=1)", *describe(counts)])
+    if header_contigs:
+        all_counts = [len(positions.get(c, [])) for c in header_contigs]
+        # Count any contig that has sites but is missing from the header
+        all_counts += [len(p) for c, p in positions.items() if c not in header_contigs]
+        rows.append(["ALL", "genome", "SNPS_PER_CONTIG_ALL",
+                     "kept sites per contig (all contigs in header)",
+                     *describe(all_counts)])
+    gaps = []
+    for pos in positions.values():
+        pos = sorted(pos)
+        gaps += [b - a for a, b in zip(pos, pos[1:])]
+    if gaps:
+        rows.append(["ALL", "genome", "SNP_DISTANCE_BP",
+                     "bp between neighbouring kept sites on a contig",
+                     *describe(gaps)])
+    return rows
 
 
 def print_summary_table(rows, fh):
@@ -170,7 +210,7 @@ def main():
     p.add_argument("--count-missing", action="store_true",
                    help="Treat missing calls as a distinct genotype")
     p.add_argument("--summary",
-                   help="Write the quality summary to this CSV "
+                   help="Write the summary to this CSV "
                         "(default: print it to stderr)")
     p.add_argument("--summary-format-fields", default="DP,GQ,MQ,BQ",
                    help="Per-sample FORMAT fields to summarize "
@@ -190,6 +230,8 @@ def main():
     # Values collected from the kept sites, for the summary
     sample_vals = {s: {f: [] for f in sum_fmt} for s in wanted}
     site_vals = {f: [] for f in ["QUAL"] + sum_info}
+    positions = {}          # contig -> positions of kept sites
+    header_contigs = []     # contig IDs from ##contig lines
 
     out_fh = sys.stdout if args.output == "-" else open(args.output, "w", newline="")
     writer = csv.writer(out_fh)
@@ -200,6 +242,11 @@ def main():
     with open_vcf(args.vcf) as fh:
         for line in fh:
             if line.startswith("##"):
+                if line.startswith("##contig=<"):
+                    for item in line.strip()[len("##contig=<"):-1].split(","):
+                        key, _, val = item.partition("=")
+                        if key == "ID":
+                            header_contigs.append(val)
                 continue
 
             fields = line.rstrip("\n").split("\t")
@@ -252,6 +299,7 @@ def main():
                 row += [d["GT"], gt_to_bases(d["GT"], ref, alts)]
                 row += [d.get(f, ".") for f in ev_fields]
             writer.writerow(row)
+            positions.setdefault(chrom, []).append(int(pos))
 
             # Collect quality values for the summary
             for s, d in zip(wanted, parsed):
@@ -274,6 +322,7 @@ def main():
           f"among {len(wanted)} samples.", file=sys.stderr)
 
     rows, absent = build_summary(wanted, sample_vals, sum_fmt, site_vals, sum_info)
+    rows += contig_summary(positions, header_contigs)
     if absent and n_kept:
         print(f"Not in the VCF at the kept sites, so not summarized: "
               f"{', '.join(absent)}", file=sys.stderr)
@@ -282,9 +331,9 @@ def main():
             sw = csv.writer(sfh)
             sw.writerow(SUMMARY_HEADER)
             sw.writerows(rows)
-        print(f"Wrote quality summary to {args.summary}", file=sys.stderr)
+        print(f"Wrote summary to {args.summary}", file=sys.stderr)
     elif rows:
-        print("\nQuality summary across kept sites:", file=sys.stderr)
+        print("\nSummary across kept sites:", file=sys.stderr)
         print_summary_table(rows, sys.stderr)
 
 

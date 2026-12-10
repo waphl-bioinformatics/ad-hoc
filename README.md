@@ -31,7 +31,7 @@ Use short, lowercase, hyphenated names that describe the question, such as
 
 | Path | Description |
 | --- | --- |
-| [`fungal/repeat-sample-snps/`](fungal/repeat-sample-snps/) | Takes a multi-sample VCF, keeps only the chosen samples (for example, repeat isolates from one patient), and writes a CSV of the sites where their genotype calls differ. Each row includes GT, the call as bases, and evidence fields (AD, DP, GQ, PL). Also summarizes quality across those sites: per-sample read depth (DP) and genotype quality (GQ), plus site QUAL and INFO mapping quality (MQ). Handles haploid and diploid calls and ignores phase. Run `python script.py -h` for options. |
+| [`fungal/repeat-sample-snps/`](fungal/repeat-sample-snps/) | Takes a multi-sample VCF, keeps only the chosen samples (for example, repeat isolates from one patient), and writes a CSV of the sites where their genotype calls differ. Each row includes GT, the call as bases, and evidence fields (AD, DP, GQ, PL). Also summarizes quality across those sites: per-sample read depth (DP) and genotype quality (GQ), plus site QUAL and INFO mapping quality (MQ), SNPs per contig, and distance between neighbouring SNPs. Input is MycoSNP's `combined/finalfiltered/finalfiltered.vcf.gz`; see the folder README. Handles haploid and diploid calls and ignores phase. Run `python script.py -h` for options. |
 
 ## Adding an investigation
 
