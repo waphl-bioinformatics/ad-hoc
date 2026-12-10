@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Subset a VCF to a set of samples, keep only the sites where those samples
-have different genotype calls, and write the result as a CSV.
+Subset a VCF to a set of samples, keep only the unfiltered sites (FILTER is
+PASS or ".") where those samples have different genotype calls, and write the
+result as a CSV.
 
 Each output row is one site, with the site-level info (CHROM, POS, REF, ALT,
 QUAL, FILTER, INFO) followed by, for each sample:
@@ -237,7 +238,7 @@ def main():
     writer = csv.writer(out_fh)
 
     idx = None
-    n_sites = n_kept = 0
+    n_sites = n_kept = n_filtered = 0
 
     with open_vcf(args.vcf) as fh:
         for line in fh:
@@ -269,6 +270,9 @@ def main():
 
             n_sites += 1
             chrom, pos, vid, ref, alt, qual, filt, info, fmt = fields[:9]
+            if filt not in ("PASS", "."):
+                n_filtered += 1
+                continue
             fmt_keys = fmt.split(":")
             if "GT" not in fmt_keys:
                 continue
@@ -318,8 +322,9 @@ def main():
 
     if out_fh is not sys.stdout:
         out_fh.close()
-    print(f"Processed {n_sites} sites; kept {n_kept} with differing calls "
-          f"among {len(wanted)} samples.", file=sys.stderr)
+    print(f"Processed {n_sites} sites; skipped {n_filtered} that failed FILTER; "
+          f"kept {n_kept} with differing calls among {len(wanted)} samples.",
+          file=sys.stderr)
 
     rows, absent = build_summary(wanted, sample_vals, sum_fmt, site_vals, sum_info)
     rows += contig_summary(positions, header_contigs)
